@@ -109,7 +109,7 @@
       </section>
 
       <div class="dn-bar" aria-hidden="true"><span></span></div>
-      <p class="dn-count" id="dn-count" aria-live="polite">Taking you to the status page in 10 seconds…</p>
+      <p class="dn-count" id="dn-count" aria-live="polite">Taking you to the status page in 15 seconds…</p>
 
       <div class="dn-actions">
         <a class="dn-btn dn-btn-primary" href="./" id="dn-status">Go to the status page</a>
@@ -120,7 +120,7 @@
 
     <script>
       (function () {
-        var SECONDS = 10;
+        var SECONDS = 15;
         var params = new URLSearchParams(location.search);
         var host = (params.get('host') || '').toLowerCase();
         var from = params.get('from') || '';
@@ -152,9 +152,9 @@
         var NAMES = {
           'www.isaacmason.co.nz': "Isaac's Index",
           'blog.isaacmason.co.nz': "Isaac's Index",
-          'home.isaacmason.co.nz': "Isaac's Index",
-          'preview.isaacmason.co.nz': "Isaac's Index preview",
-          'deploy.isaacmason.co.nz': 'The deploy tool',
+          'home.isaacmason.co.nz': "Home App",
+          'preview.isaacmason.co.nz': "Isaac's Index Dev Environment",
+          'deploy.isaacmason.co.nz': 'The Deploy Tool',
           'homepage.isaacmason.co.nz': 'Homepage',
           'seerr.isaacmason.co.nz': 'Seerr',
           'radarr.isaacmason.co.nz': 'Radarr',
