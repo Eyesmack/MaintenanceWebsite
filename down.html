@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0b1220">
+    <meta name="robots" content="noindex">
+    <title>App unavailable | Isaac Mason</title>
+    <link rel="icon" href="logo.png">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+    <link rel="stylesheet" href="style.css">
+    <style>
+      /* Interstitial the Cloudflare outage Worker redirects page loads to
+         (down?host=<hostname>&from=<original url>). Only page-specific bits
+         live here; everything else comes from style.css. */
+      .dn-page { max-width: 44rem; }
+      .dn-host {
+        display: inline-block;
+        margin-top: 0.6rem;
+        padding: 0.15rem 0.6rem;
+        border: 1px solid var(--st-border);
+        border-radius: 0.4rem;
+        background: var(--st-surface-2);
+        color: var(--blog-heading);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.85rem;
+        overflow-wrap: anywhere;
+      }
+      .dn-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.6rem 0.8rem;
+        margin-top: 1.5rem;
+      }
+      .dn-btn {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.5rem 1.1rem;
+        border: 1px solid var(--st-border-strong);
+        border-radius: 999px;
+        background: var(--st-surface-2);
+        color: var(--blog-heading);
+        font-size: 0.9rem;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .dn-btn:hover, .dn-btn:focus-visible { border-color: var(--blog-accent); color: var(--blog-heading); }
+      .dn-btn-primary { border-color: var(--blog-accent); background: var(--blog-accent); color: #fff; }
+      .dn-btn-primary:hover, .dn-btn-primary:focus-visible { background: color-mix(in srgb, var(--blog-accent) 85%, white); color: #fff; }
+      .dn-stay {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: #a5b1c2;
+        font-size: 0.85rem;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .dn-stay:hover { color: var(--blog-accent); }
+      .dn-bar {
+        height: 4px;
+        margin-top: 1.4rem;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--st-none);
+      }
+      .dn-bar span {
+        display: block;
+        height: 100%;
+        width: 100%;
+        background: var(--st-down);
+        transform-origin: left;
+        animation: dn-drain 10s linear forwards;
+      }
+      .dn-paused .dn-bar span { animation-play-state: paused; }
+      @keyframes dn-drain { to { transform: scaleX(0); } }
+      .dn-count { margin-top: 0.6rem; color: var(--st-muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+      @media (max-width: 575.98px) {
+        .dn-actions .dn-btn { flex: 1 1 100%; justify-content: center; }
+      }
+      @media (prefers-reduced-motion: reduce) { .dn-bar span { animation: none; } }
+    </style>
+  </head>
+  <body id="top">
+    <header class="site-header" data-bs-theme="dark">
+      <div class="container site-header-inner">
+        <a class="site-logo" href="./" aria-label="Isaac's Index status home">
+          <img src="assets/logo-header.png" alt="Isaac's Index" class="site-logo-img">
+          <span class="site-logo-tag">Status</span>
+        </a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="./">Overview</a>
+          <a href="history">History</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container st-page dn-page" data-bs-theme="dark" id="dn-main">
+      <section class="st-hero" data-state="down">
+        <div class="st-hero-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v5"/><path d="M12 16.5h.01"/><path d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.7L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        </div>
+        <div class="st-hero-text">
+          <h1 class="st-hero-title"><span id="dn-name">This app</span> is down right now</h1>
+          <p class="st-hero-sub">The server didn't answer. It's probably being restarted or updated, so it should be back soon.</p>
+          <span class="dn-host d-none" id="dn-host"></span>
+        </div>
+      </section>
+
+      <div class="dn-bar" aria-hidden="true"><span></span></div>
+      <p class="dn-count" id="dn-count" aria-live="polite">Taking you to the status page in 10 seconds…</p>
+
+      <div class="dn-actions">
+        <a class="dn-btn dn-btn-primary" href="./" id="dn-status">Go to the status page</a>
+        <a class="dn-btn d-none" href="#" id="dn-retry">Try again</a>
+        <button type="button" class="dn-stay" id="dn-stay">Stay on this page</button>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        var SECONDS = 10;
+        var params = new URLSearchParams(location.search);
+        var host = (params.get('host') || '').toLowerCase();
+        var from = params.get('from') || '';
+
+        // Only ever show or link back to our own addresses, so this page
+        // can't be used to bounce people to somewhere else.
+        var ours = function (h) { return h === 'isaacmason.co.nz' || /\.isaacmason\.co\.nz$/.test(h); };
+        if (!ours(host)) host = '';
+
+        if (host) {
+          var hostEl = document.getElementById('dn-host');
+          hostEl.textContent = host;
+          hostEl.classList.remove('d-none');
+        }
+
+        try {
+          var back = new URL(from);
+          if (back.protocol === 'https:' && ours(back.hostname)) {
+            var retry = document.getElementById('dn-retry');
+            retry.href = back.href;
+            retry.classList.remove('d-none');
+            if (!host) host = back.hostname;
+          }
+        } catch (e) { /* no or bad "from": no Try again button */ }
+
+        // Friendly name from apps.json when the address is a monitored app.
+        if (host) {
+          fetch('data/apps.json', { cache: 'no-store' })
+            .then(function (r) { return r.ok ? r.json() : {}; })
+            .then(function (apps) {
+              Object.keys(apps).forEach(function (id) {
+                try {
+                  if (new URL(apps[id].url).hostname.toLowerCase() === host) {
+                    document.getElementById('dn-name').textContent = apps[id].name;
+                    document.title = apps[id].name + ' is down | Isaac Mason';
+                  }
+                } catch (e) {}
+              });
+            })
+            .catch(function () {});
+        }
+
+        var left = SECONDS;
+        var countEl = document.getElementById('dn-count');
+        var timer = setInterval(function () {
+          left -= 1;
+          if (left <= 0) {
+            clearInterval(timer);
+            countEl.textContent = 'Taking you to the status page…';
+            location.replace('./');
+            return;
+          }
+          countEl.textContent = 'Taking you to the status page in ' + left + ' second' + (left === 1 ? '' : 's') + '…';
+        }, 1000);
+
+        document.getElementById('dn-stay').addEventListener('click', function () {
+          clearInterval(timer);
+          document.getElementById('dn-main').classList.add('dn-paused');
+          countEl.textContent = 'Redirect cancelled. Use the buttons below whenever you\'re ready.';
+          this.remove();
+        });
+      })();
+    </script>
+  </body>
+</html>
