@@ -146,6 +146,32 @@
           }
         } catch (e) { /* no or bad "from": no Try again button */ }
 
+        // Names for addresses that aren't monitored apps (Nginx Proxy Manager
+        // hosts). Monitored apps take their name from apps.json below, which
+        // wins over this list, so add new monitored apps there instead.
+        var NAMES = {
+          'www.isaacmason.co.nz': "Isaac's Index",
+          'blog.isaacmason.co.nz': "Isaac's Index",
+          'home.isaacmason.co.nz': "Isaac's Index",
+          'preview.isaacmason.co.nz': "Isaac's Index preview",
+          'deploy.isaacmason.co.nz': 'The deploy tool',
+          'homepage.isaacmason.co.nz': 'Homepage',
+          'seerr.isaacmason.co.nz': 'Seerr',
+          'radarr.isaacmason.co.nz': 'Radarr',
+          'sonarr.isaacmason.co.nz': 'Sonarr',
+          'prowlarr.isaacmason.co.nz': 'Prowlarr',
+          'bazarr.isaacmason.co.nz': 'Bazarr',
+          'profilarr.isaacmason.co.nz': 'Profilarr',
+          'qbit.isaacmason.co.nz': 'qBittorrent',
+          'truenas.isaacmason.co.nz': 'TrueNAS',
+          'ws.isaacmason.co.nz': 'The realtime hub'
+        };
+        var setName = function (name) {
+          document.getElementById('dn-name').textContent = name;
+          document.title = name + ' is down | Isaac Mason';
+        };
+        if (NAMES[host]) setName(NAMES[host]);
+
         // Friendly name from apps.json when the address is a monitored app.
         if (host) {
           fetch('data/apps.json', { cache: 'no-store' })
@@ -154,8 +180,7 @@
               Object.keys(apps).forEach(function (id) {
                 try {
                   if (new URL(apps[id].url).hostname.toLowerCase() === host) {
-                    document.getElementById('dn-name').textContent = apps[id].name;
-                    document.title = apps[id].name + ' is down | Isaac Mason';
+                    setName(apps[id].name);
                   }
                 } catch (e) {}
               });
