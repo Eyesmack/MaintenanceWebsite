@@ -230,11 +230,21 @@ async function fetchAppIssues(appIds) {
       // rather than a real incident, so Recent Updates knows not to show a
       // downtime duration for it (a maintenance notice isn't "downtime").
       const isUpdate = labels.includes('update');
+
+      // A blip the checks opened and closed again within half a minute
+      // ("Down for 0m") isn't an incident. status-check.yml no longer files
+      // these; this leaves out the ones from before.
+      if (labels.includes('auto-outage') && issue.closed_at) {
+        const [start, end] = resolveIssueInterval(issue, new Date());
+        if (Math.round((end - start) / 60000) <= 0) continue;
+      }
+
       recentIssues.push({ apps: matchedApps, issue, isUpdate });
 
-      // Every matched issue (open or closed, planned or not) counts as a
-      // down-period for uptime% purposes — tracked unconditionally, unlike
-      // issuesByApp below which is open-only and drives the live badge.
+      // Every matched issue (open or closed) goes into the uptime% sums,
+      // unlike issuesByApp below which is open-only and drives the live
+      // badge. Planned maintenance is in here too, but only so its windows
+      // can be taken out of the downtime — see getDowntimeMs.
       for (const appId of matchedApps) {
         (downEventsByApp[appId] ||= []).push(issue);
       }
@@ -315,21 +325,46 @@ function resolveIssueInterval(issue, windowEnd, appLabel) {
   return [start, end];
 }
 
+// Planned maintenance: the "update" label, or a declared window.
+function isMaintenance(issue) {
+  return issue.labels.some((label) => (typeof label === 'string' ? label : label.name).toLowerCase() === 'update')
+    || extractMaintenanceWindow(issue.body) !== null;
+}
+
+// Takes the `holes` out of `intervals` (both lists of [start, end]).
+function subtractIntervals(intervals, holes) {
+  return holes.reduce((left, [from, to]) => left.flatMap(([start, end]) => (
+    to <= start || from >= end ? [[start, end]] : [[start, from], [to, end]].filter(([s, e]) => e > s)
+  )), intervals);
+}
+
 // Clips each issue's interval to [windowStart, windowEnd] and merges
 // overlaps (so overlapping issues never get double-counted), returning
-// the total downtime in that window, in milliseconds. `appLabel` (optional)
-// is threaded through to resolveIssueInterval — see its comment.
+// the total downtime in that window, in milliseconds. Planned maintenance
+// is never downtime: its own issue doesn't count, and neither does the part
+// of an outage inside a declared window (up to when the notice was closed,
+// if that was earlier). `appLabel` (optional) is threaded through to
+// resolveIssueInterval — see its comment.
 function getDowntimeMs(issues, windowStart, windowEnd, appLabel) {
   const windowMs = windowEnd - windowStart;
   if (windowMs <= 0) return 0;
 
-  const intervals = issues
+  const maintenance = issues
+    .map((issue) => {
+      const declared = extractMaintenanceWindow(issue.body);
+      return declared && [+declared.start, Math.min(declared.end, issue.closed_at ? new Date(issue.closed_at) : declared.end)];
+    })
+    .filter((window) => window && window[1] > window[0]);
+
+  const outages = issues
+    .filter((issue) => !isMaintenance(issue))
     .map((issue) => {
       const [start, end] = resolveIssueInterval(issue, windowEnd, appLabel);
       return [Math.max(start, windowStart), Math.min(end, windowEnd)];
     })
-    .filter(([start, end]) => end > start)
-    .sort((a, b) => a[0] - b[0]);
+    .filter(([start, end]) => end > start);
+
+  const intervals = subtractIntervals(outages, maintenance).sort((a, b) => a[0] - b[0]);
 
   const merged = [];
   for (const [start, end] of intervals) {

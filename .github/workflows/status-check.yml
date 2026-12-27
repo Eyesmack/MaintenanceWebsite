@@ -60,14 +60,16 @@ jobs:
           }
 
           # Consecutive failed checks required before an outage issue gets
-          # filed — checks run every 1 minute, so a single blip shouldn't
-          # alert. State (per-app consecutive-failure counts) has to live
+          # filed — checks run about once a minute, so a short blip
+          # shouldn't alert. The issue still says when the first of those
+          # checks failed (Incident-Start), so waiting longer to file it
+          # doesn't shorten the recorded downtime. State (per-app consecutive-failure counts) has to live
           # somewhere across runs since each run starts fresh; rather than
           # Actions cache or committing a state file, this reuses the same
           # "GitHub Issues as the datastore" pattern as the rest of this
           # workflow: one hidden issue holds a JSON blob of counters. It
           # never carries an app-name label, so status.js never surfaces it.
-          FAILURE_THRESHOLD=2
+          FAILURE_THRESHOLD=5
           STATE_LABEL="status-check-state"
 
           # auto-outage marks issues this workflow owns, so it never touches
@@ -165,6 +167,12 @@ jobs:
             done <<< "$rows"
           }
 
+          # Forgets an app's failure streak: its count, and when it began
+          # (_firstFailed, seconds since 1970, by app id).
+          reset_failures() {
+            state_json=$(echo "$state_json" | jq --arg k "$1" '.[$k] = 0 | del(._firstFailed[$k]?)')
+          }
+
           # Pass 1: check every app's reachability and update fail-streak
           # state, but only *decide* what to do about outages/recoveries
           # here — the actual issue creation/closing happens in Pass 2
@@ -174,7 +182,7 @@ jobs:
           # of each other, instead of each app being handled in isolation
           # as it's checked.
           recovered_json='[]'   # [{label, key, existing, note}] — apps back up (or now in announced maintenance) with an open issue
-          newly_down_json='[]'  # [{label, key, url, status}] — apps that just crossed FAILURE_THRESHOLD
+          newly_down_json='[]'  # [{label, key, url, status, first_failed}] — apps that just crossed FAILURE_THRESHOLD
 
           # apps.json is { "<id>": { "name", "url" } }. The id is the app's
           # permanent identity: its GitHub label, and its key in state_json,
@@ -207,7 +215,7 @@ jobs:
               # Any successful check resets the consecutive-failure streak,
               # so a future outage needs FAILURE_THRESHOLD fresh failures
               # again rather than picking up an old count.
-              state_json=$(echo "$state_json" | jq --arg k "$label" '.[$k] = 0')
+              reset_failures "$label"
 
               if [[ -n "$existing" ]]; then
                 # A recovered app's label is never removed (see Pass 2a),
@@ -225,6 +233,9 @@ jobs:
               fi
             else
               if [[ -n "$existing" ]]; then
+                # The open issue covers this outage from here on. Closed by
+                # hand while the app's still down, the count starts again.
+                reset_failures "$label"
                 # An outage that runs into an announced maintenance window
                 # ends there: from then on the downtime is the maintenance
                 # notice's, and leaving the outage open would count the same
@@ -245,7 +256,8 @@ jobs:
                 fi
               else
                 fail_count=$(echo "$state_json" | jq -r --arg k "$label" '(.[$k] // 0) + 1')
-                state_json=$(echo "$state_json" | jq --arg k "$label" --argjson c "$fail_count" '.[$k] = $c')
+                state_json=$(echo "$state_json" | jq --arg k "$label" --argjson c "$fail_count" --argjson now "$(date -u +%s)" \
+                  '.[$k] = $c | ._firstFailed[$k] = (if $c == 1 then $now else (._firstFailed[$k] // $now) end)')
 
                 if (( fail_count < FAILURE_THRESHOLD )); then
                   echo "$key down ($fail_count/$FAILURE_THRESHOLD consecutive failures) — not yet confirmed"
@@ -254,10 +266,14 @@ jobs:
                   # so skip creating an outage issue.
                   maintenance_number=$(maintenance_issue_for "$label")
                   if [[ -n "$maintenance_number" ]]; then
+                    # Maintenance isn't downtime: still down once the window
+                    # ends, the outage starts then.
+                    reset_failures "$label"
                     echo "$key is down but within announced maintenance #$maintenance_number, skipping"
                   else
                     newly_down_json=$(echo "$newly_down_json" | jq --arg l "$label" --arg k "$key" --arg u "$url" --arg s "$status" \
-                      '. + [{label: $l, key: $k, url: $u, status: $s}]')
+                      --argjson f "$(echo "$state_json" | jq --arg k "$label" '._firstFailed[$k]')" \
+                      '. + [{label: $l, key: $k, url: $u, status: $s, first_failed: $f}]')
                     echo "$key crossed the failure threshold — queued for this run's outage issue"
                   fi
                 fi
@@ -348,6 +364,7 @@ jobs:
             maintenance_number=$(maintenance_issue_for "$entry_label")
             if [[ -n "$maintenance_number" ]]; then
               echo "$(echo "$entry" | jq -r '.key') entered announced maintenance #$maintenance_number during this run, not filing"
+              reset_failures "$entry_label"
             else
               still_newly_down_json=$(echo "$still_newly_down_json" | jq --argjson e "$entry" '. + [$e]')
             fi
@@ -355,6 +372,13 @@ jobs:
           newly_down_json=$still_newly_down_json
 
           newly_down_count=$(echo "$newly_down_json" | jq 'length')
+          # When the first failed check was (NZ time, the line common.js's
+          # extractIncidentStart reads). Apps filed together have failed the
+          # same number of checks, so they share a start.
+          if [[ "$newly_down_count" -gt 0 ]]; then
+            first_failed=$(echo "$newly_down_json" | jq '[.[].first_failed] | min')
+            incident_start="Incident-Start: $(TZ='Pacific/Auckland' date -d "@$first_failed" +'%Y-%m-%d %H:%M')"
+          fi
           if [[ "$newly_down_count" -eq 1 ]]; then
             key=$(echo "$newly_down_json" | jq -r '.[0].key')
             url=$(echo "$newly_down_json" | jq -r '.[0].url')
@@ -362,7 +386,7 @@ jobs:
             label=$(echo "$newly_down_json" | jq -r '.[0].label')
             gh_retry gh issue create --repo "$GH_REPO" \
               --title "$key is unreachable" \
-              --body "Automated check could not reach $url (HTTP $status) as of $(date -u +'%Y-%m-%d %H:%M UTC')." \
+              --body "$(printf '%s\n\n%s' "Automated check could not reach $url (HTTP $status) as of $(date -u +'%Y-%m-%d %H:%M UTC')." "$incident_start")" \
               --label "$label" --label auto-outage
             echo "Opened new issue for $key"
           elif [[ "$newly_down_count" -gt 1 ]]; then
@@ -376,7 +400,7 @@ jobs:
 
             gh_retry gh issue create --repo "$GH_REPO" \
               --title "$keys are unreachable" \
-              --body "$body" \
+              --body "$(printf '%s\n\n%s' "$body" "$incident_start")" \
               "${label_flags[@]}"
             echo "Opened new combined issue for: $keys"
           fi
