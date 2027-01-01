@@ -1,0 +1,35 @@
+name: Monthly Report
+
+on:
+  # Just after midday on the 1st, NZ time: last month is over there and the
+  # last incidents have had time to be written up.
+  schedule:
+    - cron: '20 0 1 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Month to report, like 2026-12 (empty = last month)'
+        default: ''
+      dry_run:
+        description: "Only print it in the log, don't post to Discord"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Post last month's uptime
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MONTH: ${{ inputs.month }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node .github/scripts/monthly-report.js
