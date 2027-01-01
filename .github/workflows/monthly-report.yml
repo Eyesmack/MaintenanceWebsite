@@ -5,6 +5,11 @@ on:
   # last incidents have had time to be written up.
   schedule:
     - cron: '20 0 1 * *'
+  # Posting a month by hand without opening GitHub: put it (like 2026-12) in
+  # this file and push. Posts for real.
+  push:
+    branches: [master]
+    paths: ['.github/report-month.txt']
   workflow_dispatch:
     inputs:
       month:
@@ -32,4 +37,9 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           MONTH: ${{ inputs.month }}
           DRY_RUN: ${{ inputs.dry_run }}
-        run: node .github/scripts/monthly-report.js
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            MONTH=$(tr -d '[:space:]' < .github/report-month.txt)
+            export MONTH
+          fi
+          node .github/scripts/monthly-report.js
